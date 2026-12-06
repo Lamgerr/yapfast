@@ -1,0 +1,58 @@
+name: Build Yapfast aarch64
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install native deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld cmake pkg-config protobuf-compiler nasm libclang-dev \
+            libglib2.0-dev libpulse-dev libasound2-dev libx11-dev libxcb1-dev \
+            libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev \
+            libvulkan-dev libgl1-mesa-dev libxext-dev libxfixes-dev \
+            libxdamage-dev libxcomposite-dev libxrandr-dev \
+            libfontconfig1-dev libfreetype6-dev unzip
+
+      - name: Install Rust 1.100.1
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --default-toolchain 1.100.1 --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch libwebrtc for linux-arm64
+        run: |
+          curl -fL -o /tmp/webrtc.zip \
+            https://github.com/livekit/rust-sdks/releases/download/webrtc-51ef663/webrtc-linux-arm64-release.zip
+          unzip -q /tmp/webrtc.zip -d /tmp/webrtc
+          LIB=$(find /tmp/webrtc -name libwebrtc.a -print -quit)
+          LK=$(dirname "$(dirname "$LIB")")
+          echo "LK_CUSTOM_WEBRTC=$LK" >> "$GITHUB_ENV"
+
+      - name: Build release
+        env:
+          CC: clang
+          CXX: clang++
+          PROTOC: /usr/bin/protoc
+          YAPFAST_RELEASE: "1"
+          CARGO_BUILD_JOBS: "2"
+        run: |
+          source "$HOME/.cargo/env"
+          cargo build --locked --release --no-default-features --features desktop,discord
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: yapfast-aarch64
+          path: target/release/yapfast
+          if-no-files-found: error
